@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>アニメ視聴記録</title>
+<meta name="claude:search" content="見たアニメを登録して振り返る視聴記録ページ。作品ごとの見始めと見終わりを年間の帯グラフで並べ、月別の本数、ジャンルの傾向、視聴ペース、完走率、年別の一覧を表示します。検索や並び替え、CSVの書き出しと取り込みができます。橙色の見出しに白い番組表のような見た目です。アニメログ、視聴管理、anime tracker。">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+1p:wght@400;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;
+  --band:light-dark(#ff8a2b,#a8430c);--on-band:light-dark(#2a1206,#fff3ea);
+  --bg:light-dark(#ffffff,#211a22);--panel:light-dark(#ffffff,#2b222b);--soft:light-dark(#fff0e2,#382b35);
+  --ink:light-dark(#2a1206,#f6ebe6);--ink2:light-dark(#735a4d,#c3aeb0);--line:light-dark(#ecdccf,#4a3a45);
+  --done:light-dark(#e8590c,#ee6a20);--start:light-dark(#6a4ce2,#9887ef);--now:light-dark(#1f6fd0,#4a9bf0);--drop:light-dark(#8d7f78,#9a8b90);
+  --bad:light-dark(#b3261e,#ff9c92)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "M PLUS 1p","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(16px,calc((100vw - 1180px)/2))}
+h1,h2,p{margin:0}
+h1{font-size:clamp(30px,5.4vw,48px);line-height:1.15;font-weight:800;text-wrap:balance;word-break:auto-phrase}
+h2{font-size:22px;line-height:1.3;font-weight:800;margin-bottom:14px}
+button,input,select,textarea{font:inherit;color:inherit}
+button,.file{min-height:44px;padding:8px 18px;border:2px solid var(--ink);border-radius:6px;background:none;cursor:pointer;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+button:hover,.file:hover{background:var(--soft);color:var(--ink)}
+button.main{background:var(--ink);color:var(--bg)}button.main:hover{opacity:.85}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible,.file:focus-within{outline:3px solid var(--now);outline-offset:2px}
+input,select,textarea{width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--ink2);border-radius:6px;background:var(--panel)}
+.note{color:var(--ink2);font-size:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.num{font-variant-numeric:tabular-nums}
+
+.top{background:var(--band);color:var(--on-band)}
+.top .bar{justify-content:space-between;margin-bottom:22px}
+.top button{border-color:var(--on-band)}
+.top .main{background:var(--on-band);color:var(--band)}
+#years{display:flex;gap:6px;overflow-x:auto;padding:3px}
+#years button{flex:none;border-color:transparent}
+#years button[aria-pressed=true]{border-color:var(--on-band)}
+#sample,#warn{padding:12px 16px;border-radius:6px;background:var(--panel);color:var(--ink);margin-bottom:22px;justify-content:space-between}
+#sample button{border-color:var(--ink)}
+#warn{border:2px solid var(--bad)}
+
+.guide{margin-top:24px;background:var(--panel);color:var(--ink);border-radius:8px;padding:14px 16px 18px}
+.guide .t{display:grid;grid-template-columns:minmax(0,270px) minmax(0,1fr);gap:0 16px}
+.axis{position:relative;height:26px;font-size:13px;color:var(--ink2);grid-column:2}
+.axis span{position:absolute;padding-left:4px;border-left:1px solid var(--line);height:100%;white-space:nowrap}
+.guide .t button{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:center;width:100%;min-height:44px;padding:4px 0;border:0;border-top:1px solid var(--line);border-radius:0;text-align:start;font-weight:400}
+.guide b{display:block;line-height:1.35;overflow-wrap:anywhere}
+.guide small{font-size:13px;color:var(--ink2)}
+.track{position:relative;height:20px;background-image:linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:var(--step) 100%}
+.track i{position:absolute;height:100%;min-width:5px;border-radius:4px;background:var(--c)}
+[data-s="完走"]{--c:var(--done)}[data-s="視聴中"]{--c:var(--now)}[data-s="中断"]{--c:var(--drop)}
+.track i[data-s="中断"]{background:repeating-linear-gradient(135deg,var(--c) 0 5px,transparent 5px 8px)}
+.track i[data-s="視聴中"]{border-radius:4px 0 0 4px}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px}
+.key span::before{content:"";display:inline-block;width:14px;height:14px;border-radius:3px;background:var(--c);margin-right:6px;vertical-align:-2px}
+.key [data-s="中断"]::before{background:repeating-linear-gradient(135deg,var(--c) 0 4px,transparent 4px 6px)}
+
+#facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:22px 24px;margin:0}
+#facts dt{font-size:14px;color:var(--ink2)}
+#facts dd{margin:0;font-size:32px;font-weight:800;line-height:1.25}
+#facts dd small{font-size:15px;font-weight:700;margin-left:2px}
+#facts p{font-size:14px;color:var(--ink2)}
+.two{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:40px 56px;background:var(--soft)}
+#months{display:flex;height:210px;margin-top:14px}
+#months button{flex:1;display:flex;flex-direction:column;padding:0;border:0;border-radius:4px;font-size:13px;font-weight:400}
+#months button[aria-pressed=true]{background:var(--panel);font-weight:700}
+#months .cols{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center;gap:2px;border-bottom:1px solid var(--ink2);padding-top:22px}
+#months .cols i{flex:0 1 16px;height:var(--h);background:var(--c);border-radius:4px 4px 0 0;position:relative}
+#months .cols i::before{content:attr(data-n);position:absolute;bottom:100%;left:50%;transform:translateX(-50%);font-style:normal}
+#readout{margin:10px 0 0;min-height:52px}
+.g{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;margin-bottom:12px}
+.g>i{grid-column:1/-1;height:12px;width:var(--w);background:var(--done);border-radius:0 4px 4px 0}
+.g small{grid-column:1/-1;font-size:13px;color:var(--ink2)}
+
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:10px;margin-bottom:8px}
+.filters label,form label,.field{display:block;font-size:14px;font-weight:700}
+.item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;padding:16px 0;border-top:1px solid var(--line)}
+.item h3{margin:0;font-size:18px;line-height:1.4;overflow-wrap:anywhere}
+.item p{font-size:14px;color:var(--ink2);overflow-wrap:anywhere}
+.item .memo{color:var(--ink);white-space:pre-wrap;font-size:15px}
+.item .row{align-self:start;justify-content:end}
+.st::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);margin-right:5px}
+.st{color:var(--ink);font-weight:700}
+.empty{padding:28px 0;color:var(--ink2)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:end;white-space:nowrap;padding:9px 8px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+thead th{border:0;font-size:13px;color:var(--ink2);font-weight:400}
+th:first-child{text-align:start;white-space:nowrap}
+.scroll{overflow-x:auto}
+summary{cursor:pointer;font-weight:700;padding:10px 0}
+.data{background:var(--soft)}.data p,#save-data p{max-width:46em;margin-bottom:12px}
+.data textarea,.data .row,#save-data textarea,#save-data .row{margin-bottom:12px}
+
+dialog{width:min(600px,100%);max-height:100dvh;border:0;border-radius:10px;padding:22px;background:var(--panel);color:var(--ink);overflow-y:auto}
+dialog::backdrop{background:#2a1206a6}
+form{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+form .w{grid-column:1/-1}
+fieldset{border:0;padding:0;margin:0}
+.pick{display:flex;flex-wrap:wrap;gap:6px}
+.pick label{position:relative;font-weight:400;display:inline-flex}
+.pick input{position:absolute;inset:0;opacity:0;min-height:0;height:100%;cursor:pointer}
+.pick span{padding:9px 13px;border:1px solid var(--ink2);border-radius:6px;font-size:14px}
+.pick :checked+span{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pick :focus-visible+span{outline:3px solid var(--now);outline-offset:2px}
+.err{color:var(--bad);font-weight:700}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);border-radius:8px;padding:10px 16px;z-index:9;flex-wrap:nowrap}
+#toast button{border-color:var(--bg);flex:none}
+@media(max-width:760px){
+  .two{grid-template-columns:minmax(0,1fr)}
+  .guide .t{grid-template-columns:minmax(0,1fr)}.axis{grid-column:1}
+  .guide .t button{padding:8px 0;gap:5px}.guide b{display:inline}.guide small{margin-left:6px}
+  .axis span:nth-child(even){font-size:0}
+  .filters{grid-template-columns:1fr 1fr}.filters label:first-child{grid-column:1/-1}
+}
+@media(max-width:480px){th,td{padding-inline:5px;font-size:14px}.item{grid-template-columns:minmax(0,1fr)}.item .row{justify-content:start}#facts{grid-template-columns:1fr 1fr}#facts dd{font-size:28px}}
+</style>
+</head>
+<body>
+<header class="band top">
+  <div class="row bar"><nav id="years" aria-label="年を選ぶ"></nav><span class="row"><button id="sync" hidden>Annictから取り込む</button><button class="main" id="add">作品を登録</button></span></div>
+  <div class="row" id="warn" role="alert" hidden></div>
+  <div class="row" id="sample" hidden><span>これは架空の作品を使った見本です。最初の1作品を登録するか取り込むと、自動で消えます。</span><button id="clear-sample">見本を消す</button></div>
+  <h1 id="title"></h1>
+  <section class="guide" id="guide" aria-label="見始めから見終わりまで"></section>
+</header>
+<main>
+  <section class="band" aria-label="主な数値"><dl id="facts"></dl></section>
+  <div class="band two">
+    <section><h2 id="months-title"></h2>
+      <div class="key"><span style="--c:var(--start)">見始めた作品</span><span style="--c:var(--done)">完走した作品</span></div>
+      <div id="months"></div><p id="readout" aria-live="polite"></p>
+      <details><summary>数値を表で見る</summary><div class="scroll"><table id="months-table"></table></div><p class="note">話数は、作品ごとの見た話数を視聴期間の日数で均等に割った推定です。Annictから取り込んだ話は、実際の視聴日で数えます。</p></details>
+    </section>
+    <section><h2>ジャンルの傾向</h2><div id="genres"></div></section>
+  </div>
+  <section class="band"><h2>作品一覧</h2>
+    <div class="filters">
+      <label>検索<input id="q" type="search" placeholder="タイトル・メモ・ジャンル"></label>
+      <label>状態<select id="f-status"><option value="">すべて</option><option>視聴中</option><option>完走</option><option>中断</option></select></label>
+      <label>ジャンル<select id="f-genre"></select></label>
+      <label>並び順<select id="f-sort"><option value="start">見始めが新しい順</option><option value="end">見終わりが新しい順</option><option value="rating">評価が高い順</option><option value="pace">ペースが速い順</option><option value="length">期間が長い順</option><option value="title">タイトル順</option></select></label>
+    </div>
+    <p class="note" id="hits" aria-live="polite"></p><div id="list"></div>
+  </section>
+  <section class="band" style="padding-top:0"><h2>年別一覧</h2><div class="scroll"><table id="by-year"></table></div>
+    <p class="note" style="margin-top:10px">年をまたいだ作品は両方の年に入り、完走は見終わった年に数えます。完走率は「完走 ÷（完走＋中断）」で、視聴中は含みません。</p></section>
+  <section class="band data" id="annict"><h2>Annictとの連携</h2>
+    <p>拡張機能のd-Recordを使うと、dアニメストアで見終わった話がAnnictに自動で記録されます。その記録から、開始日・終了日・話数・視聴日をここに取り込みます。評価・メモ・ジャンルは書き換えません。このページを開くと自動で取り込み、開いたままでも5分ごとに確認します。</p>
+    <p id="annict-off" hidden>このページは外部と通信できないため、連携は<a href="https://koyakaneko88-source.github.io/anime-log/" target="_blank" rel="noopener">公開版のページ</a>で使えます。今の記録は、CSVを書き出して公開版で取り込むと移せます。</p>
+    <div id="annict-on">
+      <form id="token-form" style="display:block">
+        <p><a href="https://annict.com/settings/tokens/new" target="_blank" rel="noopener">Annictでアクセストークンを作り</a>、下に貼り付けてください。スコープは「読み込み専用」を選びます。</p>
+        <label>アクセストークン<input id="i-token" type="password" autocomplete="off" style="max-width:34em;display:block"></label>
+        <p class="note">トークンは、あなたのAnnictの記録を読むための鍵です。他の人に教えないでください。このブラウザの中だけに保存し、Annictへの通信にだけ使います。CSVには含まれません。</p>
+        <button class="main" id="connect">保存して取り込む</button>
+      </form>
+      <div id="linked" hidden><p class="note" id="last-sync"></p><div class="row"><button class="main" id="sync2">Annictから取り込む</button><button id="unlink">トークンを消す</button><button id="unskip" hidden>削除した作品も取り込む</button></div></div>
+      <p class="err" id="sync-err" role="alert"></p>
+      <p class="note">映画など話数のない作品は記録に含まれないため、手で登録してください。放送から半年以内の作品は、全話見ても自動では完走になりません。Annictで「見た」にするか、ここで完走に変えてください。</p>
+    </div>
+  </section>
+  <section class="band" id="save-data"><h2>データの保存と取り込み</h2>
+    <p>記録はこのブラウザの中だけに保存されます。別の端末には反映されず、ブラウザのデータを消すと記録も消えるため、ときどきCSVに書き出してください。</p>
+    <p class="note" id="backup"></p>
+    <div class="row"><button class="main" id="export">CSVを書き出す</button><button id="copy">CSVをコピー</button><button id="template">ひな形をコピー</button></div>
+    <details id="import"><summary>CSVを取り込む</summary>
+      <p>書き出したCSVのほか、Excelやスプレッドシートの表をそのまま貼り付けられます。必須の列は「タイトル」だけです。タイトルと開始日が同じ作品は上書きします。</p>
+      <div class="row"><label class="file">ファイルを選ぶ<input id="file" type="file" accept=".csv,.tsv,.txt,text/csv" style="position:absolute;width:1px;min-height:0;height:1px;padding:0;opacity:0"></label></div>
+      <label class="field" for="paste">または、ここに貼り付け</label><textarea id="paste" rows="5"></textarea>
+      <div id="preview" aria-live="polite"></div>
+      <button class="main" id="do-import" disabled>取り込む</button>
+    </details>
+  </section>
+</main>
+<dialog id="dlg" aria-labelledby="dlg-title">
+  <h2 id="dlg-title"></h2>
+  <form id="form" novalidate>
+    <label class="w">タイトル<input id="i-title" autocomplete="off"></label>
+    <fieldset class="w"><legend class="field">状態</legend><div class="pick" id="i-status"></div></fieldset>
+    <label>開始日<input id="i-start" type="date"></label>
+    <label id="end-box"><span id="end-label"></span><input id="i-end" type="date"></label>
+    <label style="grid-column:1">見た話数<input id="i-watched" inputmode="numeric"></label>
+    <label>全話数<input id="i-total" inputmode="numeric"></label>
+    <fieldset class="w"><legend class="field">ジャンル</legend><div class="pick" id="i-genres"></div></fieldset>
+    <label class="w">一覧にないジャンル（「、」区切り）<input id="i-more" autocomplete="off"></label>
+    <label class="w">評価<select id="i-rating"><option value="">未評価</option><option value="5">5 とても良い</option><option value="4">4 良い</option><option value="3">3 ふつう</option><option value="2">2 いまひとつ</option><option value="1">1 合わなかった</option></select></label>
+    <label class="w">メモ<textarea id="i-memo" rows="3"></textarea></label>
+    <p class="w err" id="form-err" role="alert"></p>
+    <div class="row w"><button class="main" id="save">保存</button><button type="button" id="cancel">やめる</button><button type="button" id="del" style="margin-left:auto">削除</button></div>
+  </form>
+</dialog>
+<div class="row" id="toast" role="status" hidden><span></span><button>元に戻す</button></div>
+<script src="logic.js?v=1"></script>
+<script>{
+const L=Logic,$=i=>document.getElementById(i),KEY='anime-log-v1',NOW=L.today;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt()};`);
+const f1=n=>(Math.round(n*10)/10).toLocaleString('ja-JP'),pct=r=>r===null?'–':Math.round(r*100)+'%';
+const md=d=>`${+d.slice(5,7)}/${+d.slice(8)}`,ymd=d=>d?`${+d.slice(0,4)}/${md(d)}`:'';
+const PRESET=['SF/ファンタジー','ロボット/メカ','アクション/バトル','コメディ/ギャグ','恋愛/ラブコメ','日常/ほのぼの','スポーツ/競技','ホラー/サスペンス/推理','歴史/戦記','ドラマ/青春'];
+const SAMPLE=[
+ ['灯台守のアステル','完走','2025-10-06','2025-12-24',12,12,'SF/ファンタジー',4],
+ ['放課後ラムネ研究会','完走','2025-12-20','2026-01-11',12,12,'日常/ほのぼの;コメディ/ギャグ',4],
+ ['鋼殻のヴェルダ','完走','2026-01-08','2026-03-26',24,24,'ロボット/メカ;SF/ファンタジー',5,'最終話の演出がとても良かった'],
+ ['となりの席の幽霊さん','完走','2026-01-17','2026-01-25',12,12,'恋愛/ラブコメ;コメディ/ギャグ',4],
+ ['白線のスプリント','完走','2026-02-21','2026-04-05',25,25,'スポーツ/競技;ドラマ/青春',5],
+ ['夜行図書館','中断','2026-04-08','2026-04-22',3,12,'ホラー/サスペンス/推理',2,'いつか続きから'],
+ ['王都の薬草茶屋','完走','2026-04-10','2026-06-26',12,12,'SF/ファンタジー;日常/ほのぼの',4],
+ ['ゼロ番街の探偵','完走','2026-05-02','2026-05-06',13,13,'ホラー/サスペンス/推理',5,'連休に一気見'],
+ ['雲上のカルテット','完走','2026-07-04','2026-09-19',12,12,'ドラマ/青春',3],
+ ['勇者、定時で帰る','完走','2026-07-20','2026-08-14',24,24,'SF/ファンタジー;コメディ/ギャグ',4],
+ ['機巧ノ花','中断','2026-09-01','2026-09-13',5,24,'歴史/戦記;アクション/バトル',2],
+ ['海辺のモールス','完走','2026-10-03','2026-12-19',11,11,'恋愛/ラブコメ;ドラマ/青春',5],
+ ['星屑キャラバン','視聴中','2026-11-07','',16,24,'SF/ファンタジー',null],
+ ['こたつ探検隊','視聴中','2026-12-12','',4,12,'日常/ほのぼの',null]
+].map(r=>L.normalize(Object.fromEntries(L.COLS.map(([k],n)=>[k,r[n]])),'9999-12-31').item);
+
+let db={v:1,items:[],started:false,backup:''},warn='',year,month=null,editing=null,showAll=false,limit=50,pending=null,undo=null,timer;
+function load(){
+  let raw=null;
+  try{raw=localStorage.getItem(KEY)}catch{warn='このブラウザでは記録を保存できません。閉じる前に必ずCSVを書き出してください。';return}
+  if(!raw)return;
+  try{const d=JSON.parse(raw);if(!Array.isArray(d.items))throw 0;db={...db,...d}}
+  catch{warn='保存された記録を読み取れませんでした。元のデータは消さずに別名で残しています。';try{localStorage.setItem(KEY+'-broken',raw)}catch{}}
+}
+function write(){
+  try{localStorage.setItem(KEY,JSON.stringify(db));return true}
+  catch{warn='記録を保存できませんでした。閉じる前に必ずCSVを書き出してください。';return false}
+}
+// 変更は必ずここを通る。直前の状態を「元に戻す」用に持つ
+function commit(items,msg,more={}){
+  const before=db;db={...db,...more,items,started:true};write();render();
+  toast(msg,()=>{db=before;write();render()});
+}
+function toast(msg,back){
+  clearTimeout(timer);undo=back||null;$('toast').firstElementChild.textContent=msg;$('toast').lastElementChild.hidden=!back;$('toast').hidden=false;
+  timer=setTimeout(()=>$('toast').hidden=true,back?9000:4000);
+}
+$('toast').lastElementChild.onclick=()=>{$('toast').hidden=true;undo?.()};
+const isSample=()=>!db.started&&!db.items.length;
+const all=()=>isSample()?SAMPLE:db.items;
+
+function render(){
+  const now=NOW(),items=all(),ys=L.years(items,now),cur=+now.slice(0,4);
+  if(!ys.includes(cur)&&!isSample())ys.unshift(cur);ys.sort((a,b)=>b-a);
+  if(year===undefined||year&&!ys.includes(year))year=ys.includes(cur)?cur:ys[0];
+  $('warn').hidden=!warn;$('warn').textContent=warn;$('sample').hidden=!isSample();
+  $('years').innerHTML=[...ys,null].map(y=>`<button data-y="${y??''}" aria-pressed="${y===year}">${y?y+'年':'すべて'}</button>`).join('');
+  const s=L.summary(items,year,now),mine=L.inYear(items,year,now),when=year?`${year}年`:'これまで';
+  $('title').textContent=s.count?`${when}${year?'は':'に'}${s.count}作品、${Math.round(s.eps)}話を見た`:`${when}の記録はまだありません`;
+  guide(mine,now);
+  const facts=[
+    ['完走した作品',s.done,'作品',[s.watching&&`視聴中 ${s.watching}`,s.dropped&&`中断 ${s.dropped}`].filter(Boolean).join('、')],
+    ['完走率',s.rate===null?'–':Math.round(s.rate*100),s.rate===null?'':'%','視聴中の作品を除く'],
+    ...(year?[['1日あたり',s.perDay===null?'–':f1(s.perDay),'話',year===cur?'今日までの平均':'1年の平均']]:[]),
+    ['完走までの日数',s.median===null?'–':f1(s.median),'日','ちょうど真ん中の作品'],
+    ['平均の評価',s.rating===null?'–':f1(s.rating),'/ 5',`評価した ${mine.filter(i=>i.rating).length}作品`]];
+  $('facts').innerHTML=facts.map(([a,b,c,d])=>`<div><dt>${a}</dt><dd>${b}<small>${b==='–'?'':c}</small></dd><p>${d}</p></div>`).join('');
+  chart(items,now);genreList(L.genres(L.asOf(mine,year)));
+  const gs=L.genres(mine).map(g=>g.name),was=$('f-genre').value;
+  $('f-genre').innerHTML='<option value="">すべて</option>'+gs.map(g=>`<option>${esc(g)}</option>`).join('');$('f-genre').value=gs.includes(was)?was:'';
+  list(now);
+  $('by-year').innerHTML='<thead><tr><th>年</th><th>作品</th><th>完走</th><th>中断</th><th>話数</th><th>完走率</th><th>評価</th></tr></thead><tbody>'+ys.map(y=>{const r=L.summary(items,y,now);
+    return `<tr><th>${y}年</th><td>${r.count}</td><td>${r.done}</td><td>${r.dropped}</td><td>${Math.round(r.eps)}</td><td>${pct(r.rate)}</td><td>${r.rating===null?'–':f1(r.rating)}</td></tr>`}).join('')+'</tbody>';
+  $('backup').textContent=db.backup?`最後に書き出した日: ${ymd(db.backup)}`:'まだ書き出していません。';
+  linkView();
+  $('export').disabled=$('copy').disabled=!db.items.length;
+}
+function guide(items,now){
+  const dated=items.filter(i=>L.span(i,now)).sort((a,b)=>L.span(a,now)[0]<L.span(b,now)[0]?-1:1),lost=items.length-dated.length;
+  if(!dated.length){$('guide').innerHTML=`<p class="empty">${lost?'開始日か終了日を入れると、ここに視聴期間の帯が並びます。':'「作品を登録」から1作品目を入れると、ここに見始めから見終わりまでの帯が並びます。'}</p>`;return}
+  const ys=L.years(dated,now),a=`${year||ys.at(-1)}-01-01`,b=`${year||ys[0]}-12-31`,len=L.days(a,b),at=d=>(L.num(d)-L.num(a))/len*100;
+  const ticks=year?Array.from({length:12},(_,m)=>[`${year}-${String(m+1).padStart(2,'0')}-01`,`${m+1}月`]):[...ys].reverse().map(y=>[`${y}-01-01`,`${y}年`]);
+  const shown=showAll?dated:dated.slice(-20);
+  $('guide').innerHTML=`<div class="key" style="margin-bottom:10px">${L.STATUS.map(s=>`<span data-s="${s}">${s}</span>`).join('')}</div>
+  <div class="t" style="--step:${100/ticks.length}%"><div class="axis" aria-hidden="true">${ticks.map(([d,t])=>`<span style="left:${at(d)}%">${t}</span>`).join('')}</div>${shown.map(i=>{
+    const [s,e]=L.span(i,now),lo=s<a?a:s,hi=e>b?b:e,l=at(lo),w=L.days(lo,hi)/len*100;
+    const d=v=>year&&+v.slice(0,4)===year?md(v):ymd(v);
+    const when=i.start?(i.status==='視聴中'?`${d(i.start)}から ${L.days(s,e)}日目`:i.end?`${d(i.start)}〜${d(i.end)}（${L.days(s,e)}日）`:`${d(i.start)}に開始`):`${d(i.end)}に終了`;
+    return `<button data-edit="${esc(i.id)}"><span><b>${esc(i.title)}</b> <small>${when}</small></span><span class="track"><i data-s="${i.status}" style="left:min(${l}%,calc(100% - 5px));width:${w}%"></i></span></button>`}).join('')}</div>
+  ${dated.length>20?`<button id="more-guide" style="margin-top:12px">${showAll?'直近の20作品だけにする':`全${dated.length}作品を表示`}</button>`:''}${lost?`<p class="note" style="margin-top:8px">日付のない${lost}作品は、下の一覧にあります。</p>`:''}`;
+}
+function chart(items,now){
+  const b=L.buckets(items,year,now),max=Math.max(1,...b.flatMap(x=>[x.started,x.done]));
+  $('months-title').textContent=year?'月別の本数':'年別の本数';
+  if(month===null||month>=b.length){month=b.findLastIndex(x=>x.started||x.done);if(month<0)month=0}
+  const bar=(n,c)=>`<i data-n="${n||''}" style="--h:${n/max*100}%;--c:var(--${c})"></i>`;
+  $('months').innerHTML=b.map((x,n)=>`<button data-m="${n}" aria-pressed="${n===month}" aria-label="${x.label} 見始めた${x.started}作品、完走${x.done}作品"><span class="cols">${bar(x.started,'start')}${bar(x.done,'done')}</span>${year?n+1:x.label}</button>`).join('');
+  const x=b[month];$('readout').textContent=x?`${x.label}は${x.started}作品を見始め、${x.done}作品を完走。およそ${Math.round(x.eps)}話を見ました。`:'';
+  $('months-table').innerHTML='<thead><tr><th></th><th>見始め</th><th>完走</th><th>話数（推定）</th></tr></thead><tbody>'+b.map(x=>`<tr><th>${x.label}</th><td>${x.started}</td><td>${x.done}</td><td>${Math.round(x.eps)}</td></tr>`).join('')+'</tbody>';
+}
+function genreList(g){
+  const row=x=>`<div class="g"><b>${esc(x.name)}</b><span class="num">${x.count}作品</span><i style="--w:${x.count/g[0].count*100}%"></i><small>完走率 ${pct(x.rate)}、評価 ${x.rating===null?'–':f1(x.rating)}</small></div>`;
+  $('genres').innerHTML=g.length?g.slice(0,6).map(row).join('')+(g.length>6?`<details><summary>残り${g.length-6}ジャンル</summary>${g.slice(6).map(row).join('')}</details>`:'')+'<p class="note">1作品に複数のジャンルを付けると、それぞれに数えます。</p>':'<p class="empty">作品にジャンルを付けると、よく見る傾向がここに出ます。</p>';
+}
+function list(now=NOW()){
+  const mine=L.inYear(all(),year,now),r=L.query(mine,{q:$('q').value,status:$('f-status').value,genre:$('f-genre').value,sort:$('f-sort').value},now);
+  $('hits').textContent=mine.length?`${mine.length}作品中 ${r.length}作品`:'';
+  $('list').innerHTML=r.slice(0,limit).map(i=>{
+    const p=L.pace(i,now),n=i.start&&(i.end||i.status==='視聴中')?L.days(...L.span(i,now)):null;
+    const when=i.start||i.end?`${ymd(i.start)||'開始日不明'}〜${i.end?ymd(i.end):''}${n?`（${n}日）`:''}`:'日付なし';
+    const meta=[i.total?`${i.watched}/${i.total}話`:`${i.watched}話`,p&&`1日${p<.1?'0.1話未満':f1(p)+'話'}`,i.rating&&`評価 ${i.rating}/5`].filter(Boolean).join('、');
+    return `<article class="item"><div><h3>${esc(i.title)}</h3><p><span class="st" data-s="${i.status}">${i.status}</span>　${when}</p><p>${meta}</p>${i.genres.length?`<p>${i.genres.map(esc).join('、')}</p>`:''}${i.memo?`<p class="memo">${esc(i.memo)}</p>`:''}</div>
+    <div class="row">${i.status==='視聴中'?`<button data-step="${esc(i.id)}" aria-label="${esc(i.title)}を1話進める">1話見た</button>`:''}<button data-edit="${esc(i.id)}" aria-label="${esc(i.title)}を編集">編集</button></div></article>`}).join('')
+    +(r.length>limit?`<button id="more-list">さらに表示（残り${r.length-limit}）</button>`:'')||`<p class="empty">${mine.length?'条件に合う作品がありません。検索や絞り込みを変えてください。':'まだ作品がありません。'}</p>`;
+}
+
+const radio=n=>document.querySelector(`#i-status [value="${n}"]`),status=()=>document.querySelector('#i-status :checked').value;
+$('i-status').innerHTML=L.STATUS.map(s=>`<label><input type="radio" name="status" value="${s}"><span>${s}</span></label>`).join('');
+function endBox(){$('end-box').hidden=status()==='視聴中';$('end-label').textContent=status()==='中断'?'最後に見た日':'終了日'}
+$('i-status').onchange=()=>{endBox();
+  if(status()!=='視聴中'&&!$('i-end').value&&!editing?.end)$('i-end').value=NOW();
+  if(status()==='完走'&&$('i-total').value)$('i-watched').value=$('i-total').value};
+function genrePick(on){
+  const names=[...new Set([...PRESET,...L.genres(db.items).map(g=>g.name),...on])];
+  $('i-genres').innerHTML=names.map(g=>`<label><input type="checkbox" value="${esc(g)}" ${on.includes(g)?'checked':''}><span>${esc(g)}</span></label>`).join('');
+}
+const TEXT=['title','start','end','watched','total','rating','memo'];
+const draft=()=>({...Object.fromEntries(TEXT.map(k=>[k,$('i-'+k).value])),status:status(),genres:[...$('i-genres').querySelectorAll(':checked')].map(e=>e.value),more:$('i-more').value});
+function open(i,d){
+  editing=i;const v=d||i||{start:NOW(),status:'視聴中',watched:0,genres:[]};
+  $('dlg-title').textContent=i?'作品を編集':'作品を登録';$('del').hidden=!i;$('form-err').textContent='';
+  for(const k of TEXT)$('i-'+k).value=v[k]??'';
+  $('i-more').value=d?.more||'';$('i-start').max=$('i-end').max=NOW();
+  radio(v.status).checked=true;genrePick(v.genres);endBox();$('dlg').showModal();
+}
+$('add').onclick=()=>open(null);
+$('cancel').onclick=()=>$('dlg').close();
+$('form').onsubmit=e=>{e.preventDefault();
+  const d=draft(),r=L.normalize({...d,id:editing?.id,annictId:editing?.annictId,log:editing?.log,genres:[...d.genres,...d.more.split(/[;；、|]/)]},NOW());
+  if(r.errors.length){$('form-err').textContent=r.errors.join('。')+'。';return}
+  $('dlg').close();
+  const at=db.items.findIndex(i=>i.id===r.item.id);
+  commit(at<0?[...db.items,r.item]:db.items.with(at,r.item),`「${r.item.title}」を保存しました`)};
+$('del').onclick=()=>{const i=editing;$('dlg').close();commit(db.items.filter(x=>x.id!==i.id),`「${i.title}」を削除しました`,i.annictId?{skip:[...db.skip||[],i.annictId]}:{})};
+
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if('y' in d){year=+d.y||null;month=null;showAll=false;limit=50;render();document.querySelector('#years [aria-pressed=true]').focus()}
+  else if('m' in d){month=+d.m;chart(all(),NOW());document.querySelector(`[data-m="${month}"]`).focus()}
+  else if('edit' in d||'step' in d){
+    if(isSample()){toast('見本の作品は変更できません。「作品を登録」から始めてください');return}
+    const n=db.items.findIndex(i=>i.id===(d.edit||d.step));if(n<0)return;
+    if(d.edit)open(db.items[n]);
+    else{const i=L.step(db.items[n],NOW());commit(db.items.with(n,i),i.status==='完走'?`「${i.title}」を完走しました`:`「${i.title}」を${i.watched}話まで進めました`)}
+  }
+  else if(b.id==='more-guide'){showAll=!showAll;render()}
+  else if(b.id==='more-list'){limit+=50;list()}
+});
+$('clear-sample').onclick=()=>{db={...db,started:true};write();year=undefined;render()};
+for(const i of ['q','f-status','f-genre','f-sort'])$(i).addEventListener('input',()=>{limit=50;list()});
+
+const backed=()=>{db={...db,backup:NOW()};write();render()};
+const copy=async(t,msg)=>{try{await navigator.clipboard.writeText(t);toast(msg);return true}catch{toast('コピーできませんでした。ブラウザの設定を確認してください');return false}};
+$('export').onclick=async()=>{
+  const filename=`anime-log-${NOW()}.csv`,data=L.toCSV(db.items);
+  try{
+    if(self.claude?.use){
+      const d=await claude.use('downloads');
+      if(!d){toast('この画面ではファイルを保存できません。「CSVをコピー」を使ってください');return}
+      await d.save({filename,data});
+    }else{
+      const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}));a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e4);
+    }
+    backed();toast('CSVを書き出しました');
+  }catch{toast('書き出しを中止しました')}
+};
+$('copy').onclick=async()=>{if(await copy(L.toCSV(db.items).slice(1),'CSVをコピーしました。メモ帳などに貼り付けて保存してください'))backed()};
+$('template').onclick=()=>copy(L.toCSV([L.normalize({title:'作品名の例',status:'完走',start:'2026-01-08',end:'2026-03-26',watched:12,total:12,genres:'SF/ファンタジー;日常/ほのぼの',rating:4,memo:'この行は消してください'},'9999-12-31').item]).slice(1),'ひな形をコピーしました');
+function preview(text){
+  pending=null;$('do-import').disabled=true;const p=$('preview');p.textContent='';if(!text.trim())return;
+  const r=L.fromCSV(text,NOW()),line=(t,c)=>{const e=document.createElement('p');e.textContent=t;if(c)e.className=c;p.append(e)};
+  if(r.fatal){line(r.fatal,'err');return}
+  const m=L.merge(db.items,r.items);
+  line(`新しく追加 ${m.added}作品、上書き ${m.updated}作品`);
+  if(r.errors.length){line(`読み取れない${r.errors.length}行は取り込みません`,'err');for(const e of r.errors.slice(0,10))line(`${e.row}行目: ${e.message}`);if(r.errors.length>10)line(`ほか${r.errors.length-10}行`)}
+  if(r.items.length){pending=r.items;$('do-import').disabled=false}
+}
+$('paste').oninput=()=>preview($('paste').value);
+$('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;$('paste').value=L.decode(new Uint8Array(await f.arrayBuffer()));$('file').value='';preview($('paste').value)};
+$('do-import').onclick=()=>{const m=L.merge(db.items,pending);$('paste').value='';preview('');year=undefined;month=null;commit(m.items,`${m.added}作品を追加、${m.updated}作品を上書きしました`)};
+
+// ---- Annict ----
+const AKEY=KEY+'-annict',canSync=!self.claude?.use;let link={},busy=false;
+const readLink=()=>{try{link=JSON.parse(localStorage.getItem(AKEY))||{}}catch{link={}}};
+const saveLink=v=>{link=v;try{localStorage.setItem(AKEY,JSON.stringify(v))}catch{}linkView()};
+function linkView(){
+  $('annict-on').hidden=!canSync;$('annict-off').hidden=canSync;
+  const on=canSync&&!!link.token;
+  $('sync').hidden=$('linked').hidden=!on;$('token-form').hidden=on;$('unskip').hidden=!db.skip?.length;
+  $('last-sync').textContent=link.last?`最後に取り込んだ日時: ${new Date(link.last).toLocaleString('ja-JP',{dateStyle:'medium',timeStyle:'short'})}`:'まだ取り込んでいません。';
+  for(const b of ['sync','sync2','connect'])$(b).disabled=busy;
+  $('sync').textContent=$('sync2').textContent=busy?'取り込み中…':'Annictから取り込む';
+}
+async function fetchRecords(token){
+  const out=[];let after=null;
+  for(;;){
+    let r;
+    try{r=await fetch('https://api.annict.com/graphql',{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({query:L.QUERY,variables:{after}})})}
+    catch{throw 'Annictにつながりません。ネットの接続を確かめて、もう一度試してください。'}
+    if(r.status===401)throw 'トークンが正しくないか、無効になっています。Annictで作り直して貼り付けてください。';
+    if(r.status===429)throw 'Annictの利用回数の上限に達しました。1分ほど待って、もう一度試してください。';
+    const page=r.ok&&(await r.json().catch(()=>null))?.data?.viewer?.records;
+    if(!page)throw `Annictから記録を読み取れませんでした（${r.status}）。時間をおいて試してください。`;
+    out.push(...page.nodes.filter(n=>n?.work&&n.episode));
+    if(!page.pageInfo.hasNextPage)return out;
+    after=page.pageInfo.endCursor;
+  }
+}
+let tried=0;
+// quiet: 自動の取り込み。新しい記録があった時と、トークンが無効な時だけ知らせる
+async function runSync(token,quiet){
+  if(busy)return;busy=true;tried=Date.now();$('sync-err').textContent='';linkView();
+  try{
+    const works=L.fromRecords(await fetchRecords(token));
+    if(quiet&&(link.token!==token||$('dlg').open)){tried=0;return}
+    const m=L.sync(db.items,works,NOW(),db.skip);
+    saveLink({token,last:Date.now()});$('i-token').value='';
+    if(m.added||m.updated)commit(m.items,`Annictから${m.added}作品を追加、${m.updated}作品を更新しました`);
+    else if(!quiet)toast(works.length?'新しい記録はありませんでした':'Annictにまだ記録がありません');
+  }catch(e){
+    $('sync-err').textContent=typeof e==='string'?e:'取り込みに失敗しました。もう一度試してください。';
+    if(!quiet)$('sync-err').scrollIntoView({block:'center'});else if(String(e).startsWith('トークン'))toast(e);
+    if(typeof e!=='string')console.error(e);
+  }finally{busy=false;linkView()}
+}
+// 開いた時と、開いたまま戻ってきた時（5分以上あけて）に自動で取り込む
+const auto=()=>{if(canSync&&link.token&&!document.hidden&&!$('dlg').open&&Date.now()-tried>3e5)runSync(link.token,true)};
+addEventListener('visibilitychange',auto);addEventListener('focus',auto);setInterval(auto,6e4);
+$('sync').onclick=$('sync2').onclick=()=>runSync(link.token);
+$('token-form').onsubmit=e=>{e.preventDefault();const t=$('i-token').value.trim();if(t&&/^[\x21-\x7e]+$/.test(t))runSync(t);else $('sync-err').textContent='アクセストークンを貼り付けてください。'};
+$('unlink').onclick=()=>{saveLink({});toast('トークンを消しました。Annictの設定ページでも削除できます')};
+$('unskip').onclick=()=>{db={...db,skip:[]};write();runSync(link.token)};
+
+// 別タブでの変更を反映し、古い内容で上書きしないようにする
+addEventListener('storage',e=>{if(e.key===KEY||e.key===null){db={v:1,items:[],started:false,backup:''};load();render()}if(e.key===AKEY){readLink();linkView()}});
+let day=NOW();addEventListener('visibilitychange',()=>{if(!document.hidden&&day!==NOW()){day=NOW();render()}});
+const hot=self.claude?.hot;
+hot?.snapshot?.(()=>({year,paste:$('paste').value,edit:$('dlg').open?{id:editing?.id||null,d:draft()}:null}));
+function boot(s={}){
+  readLink();load();if(s?.year!==undefined)year=s.year;render();
+  if(s?.paste){$('paste').value=s.paste;$('import').open=true;preview(s.paste)}
+  if(s?.edit)open(db.items.find(i=>i.id===s.edit.id)||null,s.edit.d);
+  auto();
+}
+hot?.ready?hot.ready(boot):boot(hot?.data??{});
+}</script>
+</body>
+</html>
