@@ -26,7 +26,7 @@ await p.click('#del');extra=[];await p.reload();await p.waitForFunction(()=>!doc
 // 編集しても連携が切れない
 await p.locator('.item [data-edit]').first().click();await p.fill('#i-memo','メモ');await p.fill('#i-title','月の宿 改');await p.click('#save');
 extra=[rec('2026-12-21',2,2,'月の宿')];await p.click('#sync');await p.waitForFunction(()=>document.querySelector('#toast').textContent.includes('1作品を更新'));
-A.match(await p.textContent('.item'),/月の宿 改.*2\/12話.*メモ/s);
+A.match(await p.textContent('.item'),/月の宿 改.*メモ.*2\/12/s);
 // 削除 → 復活しない → 戻せる
 await p.locator('.item [data-edit]').first().click();await p.click('#del');await p.click('#sync');await p.waitForFunction(()=>document.querySelector('#toast').textContent.includes('新しい'));A.equal(await p.locator('.item').count(),1);
 await p.click('#unskip');await p.waitForFunction(()=>document.querySelectorAll('.item').length===2);
